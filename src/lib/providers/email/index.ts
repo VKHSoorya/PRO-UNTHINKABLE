@@ -1,0 +1,4 @@
+export interface EmailProvider { name: string; send(input: { to: string; subject: string; html: string }): Promise<void> }
+class MockEmail implements EmailProvider { name = "mock-email"; async send(input: { to: string; subject: string }) { console.info(`[mock-email] ${input.to}: ${input.subject}`); } }
+class ResendEmail implements EmailProvider { name = "resend"; async send(input: { to: string; subject: string; html: string }) { const { Resend } = await import("resend"); const client = new Resend(process.env.RESEND_API_KEY); await client.emails.send({ from: process.env.EMAIL_FROM || "Pro Unthinkable <onboarding@resend.dev>", to: input.to, subject: input.subject, html: input.html }); } }
+export function emailProvider(): EmailProvider { return process.env.RESEND_API_KEY ? new ResendEmail() : new MockEmail(); }

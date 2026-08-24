@@ -1,0 +1,4 @@
+import { requireRole } from "@/lib/auth/session"; import { prisma } from "@/lib/db/prisma"; import { ok,fail,body } from "@/lib/utils/api"; import { serviceAreaSchema } from "@/lib/utils/validation";
+export async function GET(_:Request,{params}:{params:{id:string}}){try{await requireRole(["ADMIN"]);const area=await prisma.serviceArea.findUnique({where:{id:params.id},include:{zone:true}});if(!area)throw new Error("Service area not found");return ok(area);}catch(e){return fail(e);}}
+export async function PATCH(request:Request,{params}:{params:{id:string}}){try{await requireRole(["ADMIN"]);return ok(await prisma.serviceArea.update({where:{id:params.id},data:serviceAreaSchema.parse(await body(request))}));}catch(e){return fail(e);}}
+export async function DELETE(_:Request,{params}:{params:{id:string}}){try{await requireRole(["ADMIN"]);return ok(await prisma.serviceArea.update({where:{id:params.id},data:{active:false}}));}catch(e){return fail(e);}}

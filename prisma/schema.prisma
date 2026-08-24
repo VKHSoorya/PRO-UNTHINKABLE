@@ -1,0 +1,348 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  DELIVERY_AGENT
+  ADMIN
+}
+
+enum Availability {
+  AVAILABLE
+  BUSY
+  OFFLINE
+}
+
+enum OrderType {
+  B2B
+  B2C
+}
+
+enum PaymentType {
+  PREPAID
+  COD
+}
+
+enum ZoneRelationship {
+  INTRA_ZONE
+  INTER_ZONE
+}
+
+enum OrderStatus {
+  CREATED
+  CONFIRMED
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  RESCHEDULED
+  CANCELLED
+}
+
+enum AssignmentMethod {
+  MANUAL
+  AUTO
+  RESCHEDULE
+}
+
+enum AttemptStatus {
+  PENDING
+  FAILED
+  DELIVERED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum NotificationEvent {
+  ORDER_CREATED
+  ORDER_CONFIRMED
+  AGENT_ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  RESCHEDULED
+}
+
+model User {
+  id              String                @id @default(cuid())
+  email           String                @unique
+  passwordHash    String
+  name            String
+  phone           String?
+  role            Role                  @default(CUSTOMER)
+  active          Boolean               @default(true)
+  customerProfile CustomerProfile?
+  agentProfile    DeliveryAgentProfile?
+  adminProfile    AdminProfile?
+  trackingEvents  OrderTrackingEvent[]
+  assignmentsMade DeliveryAssignment[]  @relation("AssignmentActor")
+  notifications   Notification[]
+  createdOrders   Order[]               @relation("OrderCreator")
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([role, active])
+}
+
+model CustomerProfile {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  company   String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders    Order[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DeliveryAgentProfile {
+  id               String               @id @default(cuid())
+  userId           String               @unique
+  agentCode        String               @unique
+  availability     Availability         @default(OFFLINE)
+  currentLatitude  Float?
+  currentLongitude Float?
+  currentZoneId    String?
+  capacity         Int                  @default(5)
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentZone      Zone?                @relation(fields: [currentZoneId], references: [id], onDelete: SetNull)
+  assignments      DeliveryAssignment[]
+  attempts         DeliveryAttempt[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  @@index([availability, currentZoneId])
+}
+
+model AdminProfile {
+  id     String @id @default(cuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Zone {
+  id           String                 @id @default(cuid())
+  name         String                 @unique
+  code         String                 @unique
+  description  String?
+  active       Boolean                @default(true)
+  areas        ServiceArea[]
+  agents       DeliveryAgentProfile[]
+  pickupOrders Order[]                @relation("PickupZone")
+  dropOrders   Order[]                @relation("DropZone")
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  @@index([active])
+}
+
+model ServiceArea {
+  id         String   @id @default(cuid())
+  name       String
+  postalCode String?
+  city       String?
+  state      String?
+  latitude   Float?
+  longitude  Float?
+  zoneId     String
+  active     Boolean  @default(true)
+  zone       Zone     @relation(fields: [zoneId], references: [id], onDelete: Restrict)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([name, postalCode, zoneId])
+  @@index([postalCode, city, active])
+}
+
+model RateCard {
+  id             String                 @id @default(cuid())
+  orderType      OrderType
+  relationship   ZoneRelationship
+  minWeight      Float
+  maxWeight      Float?
+  baseRate       Decimal                @db.Decimal(12, 2)
+  perKgRate      Decimal?               @db.Decimal(12, 2)
+  active         Boolean                @default(true)
+  effectiveFrom  DateTime               @default(now())
+  effectiveUntil DateTime?
+  snapshots      OrderPricingSnapshot[]
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@index([orderType, relationship, active, minWeight])
+}
+
+model CodSurcharge {
+  id             String    @id @default(cuid())
+  orderType      OrderType
+  label          String    @default("COD handling")
+  flatAmount     Decimal   @db.Decimal(12, 2)
+  percentage     Decimal?  @db.Decimal(5, 2)
+  active         Boolean   @default(true)
+  effectiveFrom  DateTime  @default(now())
+  effectiveUntil DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([orderType, active])
+}
+
+model Address {
+  id         String   @id @default(cuid())
+  line1      String
+  line2      String?
+  locality   String?
+  postalCode String?
+  city       String?
+  state      String?
+  latitude   Float?
+  longitude  Float?
+  pickupFor  Order[]  @relation("PickupAddress")
+  dropFor    Order[]  @relation("DropAddress")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Order {
+  id               String                @id @default(cuid())
+  trackingNumber   String                @unique
+  customerId       String
+  createdById      String?
+  pickupAddressId  String
+  dropAddressId    String
+  pickupZoneId     String
+  dropZoneId       String
+  orderType        OrderType
+  paymentType      PaymentType
+  status           OrderStatus           @default(CREATED)
+  lengthCm         Float
+  breadthCm        Float
+  heightCm         Float
+  actualWeightKg   Float
+  billableWeightKg Float
+  customer         CustomerProfile       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy        User?                 @relation("OrderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  pickupAddress    Address               @relation("PickupAddress", fields: [pickupAddressId], references: [id], onDelete: Restrict)
+  dropAddress      Address               @relation("DropAddress", fields: [dropAddressId], references: [id], onDelete: Restrict)
+  pickupZone       Zone                  @relation("PickupZone", fields: [pickupZoneId], references: [id], onDelete: Restrict)
+  dropZone         Zone                  @relation("DropZone", fields: [dropZoneId], references: [id], onDelete: Restrict)
+  pricingSnapshot  OrderPricingSnapshot?
+  trackingEvents   OrderTrackingEvent[]
+  assignments      DeliveryAssignment[]
+  attempts         DeliveryAttempt[]
+  notifications    Notification[]
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  @@index([customerId, createdAt])
+  @@index([status, pickupZoneId, dropZoneId])
+}
+
+model OrderPricingSnapshot {
+  id                 String           @id @default(cuid())
+  orderId            String           @unique
+  rateCardId         String?
+  pickupZoneName     String
+  dropZoneName       String
+  relationship       ZoneRelationship
+  actualWeightKg     Float
+  volumetricWeightKg Float
+  billableWeightKg   Float
+  baseCharge         Decimal          @db.Decimal(12, 2)
+  weightCharge       Decimal          @db.Decimal(12, 2)
+  codSurcharge       Decimal          @db.Decimal(12, 2)
+  totalCharge        Decimal          @db.Decimal(12, 2)
+  rateCardLabel      String
+  order              Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rateCard           RateCard?        @relation(fields: [rateCardId], references: [id], onDelete: SetNull)
+  createdAt          DateTime         @default(now())
+}
+
+model OrderTrackingEvent {
+  id             String       @id @default(cuid())
+  orderId        String
+  previousStatus OrderStatus?
+  newStatus      OrderStatus
+  actorId        String?
+  actorRole      Role?
+  note           String?
+  override       Boolean      @default(false)
+  overrideReason String?
+  metadata       Json?
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor          User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model DeliveryAssignment {
+  id           String               @id @default(cuid())
+  orderId      String
+  agentId      String
+  assignedById String?
+  method       AssignmentMethod
+  assignedAt   DateTime             @default(now())
+  unassignedAt DateTime?
+  order        Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  agent        DeliveryAgentProfile @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  assignedBy   User?                @relation("AssignmentActor", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([orderId, unassignedAt])
+  @@index([agentId, unassignedAt])
+}
+
+model DeliveryAttempt {
+  id            String                @id @default(cuid())
+  orderId       String
+  agentId       String?
+  attemptNumber Int
+  scheduledDate DateTime?
+  status        AttemptStatus         @default(PENDING)
+  failureReason String?
+  note          String?
+  failedAt      DateTime?
+  deliveredAt   DateTime?
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  agent         DeliveryAgentProfile? @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  @@unique([orderId, attemptNumber])
+  @@index([agentId, status])
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  orderId   String?
+  channel   NotificationChannel
+  eventType NotificationEvent
+  status    NotificationStatus  @default(QUEUED)
+  provider  String
+  error     String?
+  sentAt    DateTime?
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order     Order?              @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  createdAt DateTime            @default(now())
+
+  @@index([userId, createdAt])
+}

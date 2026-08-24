@@ -1,0 +1,3 @@
+import { compare } from "bcryptjs"; import { z } from "zod"; import { prisma } from "@/lib/db/prisma"; import { createSession } from "@/lib/auth/session"; import { ok,fail,body } from "@/lib/utils/api";
+const schema=z.object({email:z.string().email(),password:z.string().min(1)});
+export async function POST(request:Request){try{const input=schema.parse(await body(request)); const user=await prisma.user.findUnique({where:{email:input.email.toLowerCase()}}); if(!user || !user.active || !(await compare(input.password,user.passwordHash))) throw new Error("Invalid email or password"); await createSession({id:user.id,email:user.email,name:user.name,role:user.role}); return ok({user:{id:user.id,name:user.name,email:user.email,role:user.role}});}catch(e){return fail(e);}}

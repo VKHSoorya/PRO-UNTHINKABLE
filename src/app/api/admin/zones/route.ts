@@ -1,0 +1,3 @@
+import { requireRole } from "@/lib/auth/session"; import { prisma } from "@/lib/db/prisma"; import { ok,fail,body } from "@/lib/utils/api"; import { zoneSchema } from "@/lib/utils/validation";
+export async function GET(){try{await requireRole(["ADMIN"]);return ok(await prisma.zone.findMany({include:{areas:{orderBy:{name:"asc"}},_count:{select:{areas:true,agents:true}}},orderBy:{name:"asc"}}));}catch(e){return fail(e);}}
+export async function POST(request:Request){try{await requireRole(["ADMIN"]);return ok(await prisma.zone.create({data:zoneSchema.parse(await body(request))}),201);}catch(e){return fail(e);}}

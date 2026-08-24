@@ -1,0 +1,5 @@
+import type { AddressInput } from "@/lib/services/zone-detector";
+export interface GeocodingProvider { name: string; geocode(address: AddressInput): Promise<{ latitude: number; longitude: number } | null> }
+class MockGeocoder implements GeocodingProvider { name="mock-geocoder"; async geocode(){ return null; } }
+class OpenCageGeocoder implements GeocodingProvider { name="opencage"; async geocode(address:AddressInput){ const query=[address.line1,address.locality,address.city,address.state,address.postalCode].filter(Boolean).join(", "); const response=await fetch(`https://api.opencagedata.com/geocode/v1/json?q=${encodeURIComponent(query)}&key=${process.env.GEOCODING_API_KEY}`,{cache:"no-store"}); if(!response.ok)return null; const data=await response.json() as { results?:Array<{geometry?:{lat?:number;lng?:number}}> }; const geometry=data.results?.[0]?.geometry; return geometry?.lat!=null&&geometry.lng!=null?{latitude:geometry.lat,longitude:geometry.lng}:null; } }
+export function geocodingProvider(): GeocodingProvider { return process.env.GEOCODING_PROVIDER?.toLowerCase()==="opencage"&&process.env.GEOCODING_API_KEY?new OpenCageGeocoder():new MockGeocoder(); }
